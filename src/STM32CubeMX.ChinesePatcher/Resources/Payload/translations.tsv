@@ -256,6 +256,7 @@ Enable	启用
 Disable	禁用
 Add	添加
 Remove	移除
+Install	安装
 Edit	编辑
 Delete	删除
 Clear	清除
@@ -310,6 +311,17 @@ Use latest available version	使用最新可用版本
 Use Default Firmware Location	使用默认固件位置
 Firmware Relative Path	固件相对路径
 STM32Cube MCU packages and embedded software packs	STM32Cube MCU 软件包和嵌入式软件包
+Embedded Software Packages Manager	嵌入式软件包管理器
+STM32Cube MCU Packages and embedded software packs releases	STM32Cube MCU 软件包和嵌入式软件包版本
+Releases Information was last refreshed less than one hour ago.	版本信息在一小时内已刷新。
+Installed Version	已安装版本
+Available Version	可用版本
+From Local ...	从本地文件安装…
+From Url ...	从网址安装…
+Download selected Files	下载所选文件
+Error during Data Refresh	刷新数据时出错
+Download has failed, some data may be not updated. Please retry later	下载失败，部分数据可能未更新。请稍后重试。
+Check/Uncheck All	全选 / 取消全选
 Copy all used libraries into the project folder	将所有使用的库复制到工程文件夹
 Copy only the necessary library files	仅复制必要的库文件
 Add necessary library files as reference in the toolchain project configuration file	在工具链工程配置文件中引用必要的库文件

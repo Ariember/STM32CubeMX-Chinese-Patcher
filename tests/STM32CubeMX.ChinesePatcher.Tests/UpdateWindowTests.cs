@@ -47,6 +47,9 @@ public sealed class UpdateWindowTests
                     new Version(1, 2, 3));
                 mainWindow.Show();
                 mainWindow.UpdateLayout();
+                var launchButton = (Button)mainWindow.FindName("LaunchButton");
+                Assert.AreSame(((MainViewModel)mainWindow.DataContext).LaunchCommand, launchButton.Command);
+                Assert.IsFalse(launchButton.IsEnabled);
                 var aboutButton = (Button)mainWindow.FindName("AboutButton");
                 Assert.IsNotNull(aboutButton.ContextMenu);
                 Assert.HasCount(2, aboutButton.ContextMenu.Items);

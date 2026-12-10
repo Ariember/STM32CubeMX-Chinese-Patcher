@@ -24,7 +24,8 @@ public enum LocalizationState
     Installed,
     NeedsUpdate,
     Damaged,
-    Conflict
+    Conflict,
+    LegacyInstalled
 }
 
 public enum PatchOperation

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Reflection;
 using STM32CubeMX.ChinesePatcher.Core.Models;
 using STM32CubeMX.ChinesePatcher.Core.Services;
@@ -12,8 +13,9 @@ public sealed class MainViewModel : ObservableObject
     private readonly ProcessStateService _processStateService;
     private readonly PatchStateInspector _stateInspector;
     private readonly OperationCoordinator _operationCoordinator;
+    private readonly Action<ProcessStartInfo> _startProcess;
+    private readonly InstallationPreference? _installationPreference;
     private CubeMxInstallation? _installation;
-    private string? _manualPath;
     private long _refreshSequence;
     private string _pathDisplay = "正在自动检测...";
     private string _detectionSourceText = "自动检测";
@@ -47,17 +49,22 @@ public sealed class MainViewModel : ObservableObject
         InstallationDetector installationDetector,
         ProcessStateService processStateService,
         PatchStateInspector stateInspector,
-        OperationCoordinator operationCoordinator)
+        OperationCoordinator operationCoordinator,
+        Action<ProcessStartInfo>? startProcess = null,
+        InstallationPreference? installationPreference = null)
     {
         _installationDetector = installationDetector;
         _processStateService = processStateService;
         _stateInspector = stateInspector;
         _operationCoordinator = operationCoordinator;
+        _startProcess = startProcess ?? StartProcess;
+        _installationPreference = installationPreference;
 
-        RefreshCommand = new AsyncRelayCommand(RefreshAutomaticAsync, () => !IsBusy);
+        RefreshCommand = new AsyncRelayCommand(RefreshDirectoryAsync, () => !IsBusy);
         ApplyCommand = new AsyncRelayCommand(
             () => PerformAsync(PatchOperation.Apply),
             CanApply);
+        LaunchCommand = new AsyncRelayCommand(LaunchAsync, CanLaunch);
         RollbackCommand = new AsyncRelayCommand(
             () => PerformAsync(PatchOperation.Rollback),
             CanRollback);
@@ -66,6 +73,8 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand RefreshCommand { get; }
 
     public AsyncRelayCommand ApplyCommand { get; }
+
+    public AsyncRelayCommand LaunchCommand { get; }
 
     public AsyncRelayCommand RollbackCommand { get; }
 
@@ -208,18 +217,22 @@ public sealed class MainViewModel : ObservableObject
         private set => SetProperty(ref _progressText, value);
     }
 
-    public string ApplyButtonText =>
-        _inspection.State == LocalizationState.Installed ? "重新汉化" : "一键汉化";
-
-    public async Task InitializeAsync() => await RefreshStatusAsync(useAutomaticDetection: true);
-
-    public async Task SelectManualPathAsync(string path)
+    public string ApplyButtonText => _inspection.State switch
     {
-        _manualPath = path;
-        await RefreshStatusAsync(useAutomaticDetection: false);
-    }
+        LocalizationState.Installed => "重新汉化",
+        LocalizationState.NeedsUpdate => "更新汉化",
+        LocalizationState.LegacyInstalled => "迁移汉化",
+        _ => "应用汉化"
+    };
 
-    public async Task RefreshRunningStateAsync()
+    public Task InitializeAsync() => RefreshStatusAsync(
+        _installationPreference?.Read(), fallBackToAutomatic: true);
+
+    public Task SelectManualPathAsync(string path) => RefreshStatusAsync(path, rememberSelection: true);
+
+    public Task RefreshSelectedStatusAsync() => RefreshRunningStateAsync(refreshLocalization: true);
+
+    public async Task RefreshRunningStateAsync(bool refreshLocalization = false)
     {
         var installation = _installation;
         if (IsBusy || installation is null)
@@ -232,7 +245,13 @@ public sealed class MainViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var runningState = await Task.Run(() => _processStateService.GetState(installation));
+            var (runningState, inspection) = await Task.Run(() =>
+            {
+                var running = _processStateService.GetState(installation);
+                var checkLocalization = refreshLocalization
+                    || (previousState != RunningState.Stopped && running == RunningState.Stopped);
+                return (running, checkLocalization ? _stateInspector.Inspect(installation) : null);
+            });
             if (refreshSequence != Volatile.Read(ref _refreshSequence)
                 || !ReferenceEquals(installation, _installation))
             {
@@ -246,8 +265,9 @@ public sealed class MainViewModel : ObservableObject
                 RunningState.Stopped => false,
                 _ => _isWaitingForCubeMxExit
             };
-            if (runningState != previousState)
+            if (runningState != previousState || (inspection is not null && inspection != _inspection))
             {
+                _inspection = inspection ?? _inspection;
                 UpdateDisplay();
                 if (previousState == RunningState.Running && runningState == RunningState.Stopped)
                 {
@@ -272,24 +292,127 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private async Task RefreshAutomaticAsync()
+    public async Task LaunchAsync()
     {
-        _manualPath = null;
-        await RefreshStatusAsync(useAutomaticDetection: true);
-    }
+        if (!CanLaunch())
+        {
+            return;
+        }
 
-    private async Task RefreshStatusAsync(bool useAutomaticDetection)
-    {
-        var sequence = Interlocked.Increment(ref _refreshSequence);
+        var installation = _installation!;
+        var launchRequested = false;
         IsBusy = true;
-        StatusMessage = useAutomaticDetection ? "正在自动检测安装信息" : "正在验证所选目录";
+        StatusMessage = "正在检查汉化启动条件";
         StatusAccent = "#1677A6";
 
         try
         {
-            var result = await Task.Run(() => useAutomaticDetection
-                ? _installationDetector.Detect()
-                : _installationDetector.DetectManualPath(_manualPath));
+            var detection = await Task.Run(() => _installationDetector.DetectManualPath(installation.RootPath));
+            if (detection.Installation is not { } detected)
+            {
+                SetNotDetected("所选安装目录已不可用，请重新检测后再启动。");
+                AddLog("WARN", StatusMessage);
+                return;
+            }
+
+            var current = detected with { Source = installation.Source };
+            var status = await Task.Run(() => (
+                Inspection: _stateInspector.Inspect(current),
+                Running: _processStateService.GetState(current)));
+            _installation = current;
+            _inspection = status.Inspection;
+            _runningState = status.Running;
+            _isWaitingForCubeMxExit = _runningState == RunningState.Running;
+            UpdateDisplay();
+            if (!IsLaunchReady())
+            {
+                AddLog("WARN", $"已取消启动：{StatusMessage}");
+                return;
+            }
+
+            StatusMessage = "正在启动 STM32CubeMX…";
+            StatusAccent = "#1677A6";
+            _startProcess(new ProcessStartInfo(current.ExecutablePath)
+            {
+                WorkingDirectory = current.RootPath,
+                UseShellExecute = false
+            });
+            launchRequested = true;
+            AddLog("INFO", "已调用 STM32CubeMX 原启动程序，未修改启动配置。");
+
+            _runningState = await Task.Run(() => _processStateService.GetState(current));
+            if (_runningState == RunningState.Stopped)
+            {
+                // Allow time for the native launcher to hand off to the bundled JRE.
+                await Task.Delay(TimeSpan.FromSeconds(2));
+                _runningState = await Task.Run(() => _processStateService.GetState(current));
+            }
+
+            _isWaitingForCubeMxExit = _runningState != RunningState.Stopped;
+            UpdateDisplay();
+            if (_runningState == RunningState.Stopped)
+            {
+                StatusMessage = "未检测到 CubeMX 已启动，也可直接运行安装目录中的 STM32CubeMX.exe。";
+                StatusAccent = "#A96000";
+                AddLog("WARN", StatusMessage);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLog.Write("ERROR", exception.Message);
+            _runningState = RunningState.Unknown;
+            _isWaitingForCubeMxExit = launchRequested;
+            UpdateDisplay();
+            StatusMessage = launchRequested
+                ? "已调用 CubeMX 原启动程序，但无法确认是否已启动。"
+                : $"启动失败：{exception.Message}。也可使用 CubeMX 原有启动方式。";
+            StatusAccent = "#B42318";
+            AddLog("ERROR", $"{StatusMessage}（{exception.Message}）");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private static void StartProcess(ProcessStartInfo startInfo)
+    {
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("系统未返回 CubeMX 进程");
+    }
+
+    private Task RefreshDirectoryAsync() => _installation is { } selected
+        ? RefreshStatusAsync(selected.RootPath, selected.Source)
+        : RefreshStatusAsync();
+
+    private async Task RefreshStatusAsync(
+        string? rootPath = null,
+        DetectionSource source = DetectionSource.Manual,
+        bool rememberSelection = false,
+        bool fallBackToAutomatic = false)
+    {
+        var sequence = Interlocked.Increment(ref _refreshSequence);
+        IsBusy = true;
+        StatusMessage = rootPath is null ? "正在自动检测安装信息" : "正在验证所选目录";
+        StatusAccent = "#1677A6";
+
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                if (rootPath is null)
+                {
+                    return _installationDetector.Detect();
+                }
+
+                var selected = _installationDetector.DetectManualPath(rootPath);
+                if (selected.Installation is { } found)
+                {
+                    return selected with { Installation = found with { Source = source } };
+                }
+
+                return fallBackToAutomatic ? _installationDetector.Detect() : selected;
+            });
             if (sequence != _refreshSequence)
             {
                 return;
@@ -315,6 +438,10 @@ public sealed class MainViewModel : ObservableObject
             _runningState = status.Running;
             _isWaitingForCubeMxExit = status.Running == RunningState.Running;
             _inspection = status.Inspection;
+            if (rememberSelection)
+            {
+                _installationPreference?.Save(installation.RootPath);
+            }
             UpdateDisplay();
             AddLog("INFO", $"已检测到 STM32CubeMX {installation.Version}。");
         }
@@ -361,7 +488,7 @@ public sealed class MainViewModel : ObservableObject
                 progress);
             StatusMessage = result.Message;
             StatusAccent = result.Succeeded ? "#1C7C54" : "#B42318";
-            AddLog(result.Succeeded ? "OK" : "ERROR", result.Message);
+            AddLog(result.Succeeded ? "OK" : "ERROR", $"{result.Message} 目录：{installation.RootPath}");
             foreach (var detail in result.Details)
             {
                 AddLog("INFO", detail);
@@ -377,8 +504,7 @@ public sealed class MainViewModel : ObservableObject
         finally
         {
             ProgressValue = 100;
-            IsBusy = false;
-            await RefreshStatusAsync(useAutomaticDetection: _manualPath is null);
+            await RefreshStatusAsync(installation.RootPath, installation.Source);
             IsProgressVisible = false;
         }
     }
@@ -391,13 +517,13 @@ public sealed class MainViewModel : ObservableObject
         DetectionSourceText = SourceToText(installation.Source);
         CubeVersion = installation.Version;
         VersionDetail = compatibilityError is null
-            ? $"JRE {installation.JavaVersion} · 兼容"
+            ? $"JRE {installation.JavaVersion} · 兼容性检查通过"
             : $"JRE {installation.JavaVersion} · 未验证";
 
         (RunningValue, RunningDetail, RunningAccent, RunningSurface) = _runningState switch
         {
-            RunningState.Running => ("运行中", "请关闭 CubeMX 后再修改", "#B42318", "#FFF1F0"),
-            RunningState.Stopped => ("未运行", "配置文件可安全修改", "#1C7C54", "#ECF8F1"),
+            RunningState.Running => ("运行中", "所选目录的 CubeMX 正在运行", "#B42318", "#FFF1F0"),
+            RunningState.Stopped => ("未运行", "所选目录未检测到 CubeMX 进程", "#1C7C54", "#ECF8F1"),
             _ => ("未知", "无法读取完整进程信息", "#A96000", "#FFF7E6")
         };
         RunningIcon = _runningState switch
@@ -412,6 +538,7 @@ public sealed class MainViewModel : ObservableObject
             LocalizationState.Installed => ("已汉化", "#1C7C54", "#ECF8F1"),
             LocalizationState.NotInstalled => ("未汉化", "#52606D", "#F2F5F7"),
             LocalizationState.NeedsUpdate => ("需要更新", "#A96000", "#FFF7E6"),
+            LocalizationState.LegacyInstalled => ("已汉化 · 可迁移", "#A96000", "#FFF7E6"),
             LocalizationState.Damaged => ("配置异常", "#B42318", "#FFF1F0"),
             LocalizationState.Conflict => ("文件冲突", "#B42318", "#FFF1F0"),
             _ => ("未知", "#52606D", "#F2F5F7")
@@ -421,13 +548,13 @@ public sealed class MainViewModel : ObservableObject
         {
             LocalizationState.Installed => "\uE73E",
             LocalizationState.NotInstalled => "\uE711",
-            LocalizationState.NeedsUpdate => "\uE895",
+            LocalizationState.NeedsUpdate or LocalizationState.LegacyInstalled => "\uE895",
             _ => "\uE783"
         };
 
         if (_runningState == RunningState.Running)
         {
-            StatusMessage = "STM32CubeMX 正在运行，请关闭后再操作";
+            StatusMessage = "所选目录的 STM32CubeMX 正在运行，请关闭后再操作";
             StatusAccent = "#B42318";
         }
         else if (_runningState == RunningState.Unknown)
@@ -437,7 +564,7 @@ public sealed class MainViewModel : ObservableObject
         }
         else if (_inspection.State == LocalizationState.Conflict)
         {
-            StatusMessage = "发现来源不明的同名汉化文件，已停止覆盖";
+            StatusMessage = _inspection.Message;
             StatusAccent = "#B42318";
         }
         else if (compatibilityError is not null)
@@ -494,10 +621,20 @@ public sealed class MainViewModel : ObservableObject
         && _runningState == RunningState.Stopped
         && _inspection.HasManagedIniLine;
 
+    private bool CanLaunch() => !IsBusy && IsLaunchReady();
+
+    private bool IsLaunchReady() =>
+        _installation is not null
+        && _runningState == RunningState.Stopped
+        && _inspection.State == LocalizationState.Installed
+        && _inspection.HasManagedIniLine
+        && CubeMxCompatibility.GetApplyBlockReason(_installation) is null;
+
     private void RaiseCommandStates()
     {
         RefreshCommand.RaiseCanExecuteChanged();
         ApplyCommand.RaiseCanExecuteChanged();
+        LaunchCommand.RaiseCanExecuteChanged();
         RollbackCommand.RaiseCanExecuteChanged();
     }
 

@@ -230,7 +230,7 @@
                         <Button Grid.Column="3"
                                 Command="{Binding RefreshCommand}"
                                 Style="{StaticResource IconButtonStyle}"
-                                ToolTip="重新自动检测">
+                                ToolTip="刷新所选目录；未选目录时自动检测">
                             <TextBlock FontFamily="Segoe MDL2 Assets"
                                        FontSize="17"
                                        Text="&#xE72C;" />
@@ -268,7 +268,7 @@
                                        FontSize="12"
                                        Foreground="{StaticResource MutedBrush}"
                                        Text="{Binding VersionDetail}"
-                                       TextTrimming="CharacterEllipsis" />
+                                       TextWrapping="Wrap" />
                         </Grid>
                     </Border>
 
@@ -315,7 +315,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="汉化状态" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="所选目录的汉化配置" />
                             <StackPanel Grid.Row="1" Margin="0,9,0,0" Orientation="Horizontal">
                                 <TextBlock Margin="0,0,9,0"
                                            VerticalAlignment="Center"
@@ -368,7 +368,7 @@
                                        TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Width="148"
+                            <Button Width="126"
                                     Margin="0,0,10,0"
                                     Command="{Binding RollbackCommand}"
                                     Style="{StaticResource SecondaryButtonStyle}"
@@ -381,16 +381,32 @@
                                     <TextBlock Text="一键回退" />
                                 </StackPanel>
                             </Button>
-                            <Button Width="160"
+                            <Button Width="126"
+                                    Margin="0,0,10,0"
                                     Command="{Binding ApplyCommand}"
-                                    Style="{StaticResource PrimaryButtonStyle}"
-                                    ToolTip="安装或更新中文界面补丁">
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    ToolTip="安装或更新中文界面补丁，不启动 CubeMX">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Margin="0,0,8,0"
                                                FontFamily="Segoe MDL2 Assets"
                                                FontSize="16"
                                                Text="&#xE8FB;" />
                                     <TextBlock Text="{Binding ApplyButtonText}" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="LaunchButton"
+                                    Width="140"
+                                    Command="{Binding LaunchCommand}"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    AutomationProperties.Name="启动汉化版"
+                                    ToolTipService.ShowOnDisabled="True"
+                                    ToolTip="兼容性检查通过、汉化已启用且 CubeMX 未运行时可用。不修改启动配置。">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Margin="0,0,8,0"
+                                               FontFamily="Segoe MDL2 Assets"
+                                               FontSize="16"
+                                               Text="&#xE768;" />
+                                    <TextBlock Text="启动汉化版" />
                                 </StackPanel>
                             </Button>
                         </StackPanel>

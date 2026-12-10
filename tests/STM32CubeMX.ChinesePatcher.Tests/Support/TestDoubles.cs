@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using STM32CubeMX.ChinesePatcher.Core.Abstractions;
 using STM32CubeMX.ChinesePatcher.Core.Models;
@@ -86,6 +87,32 @@ internal sealed class TempCubeMxFixture : IDisposable
         Directory.CreateDirectory(PatcherPaths.LocalizationDirectory(RootPath));
         File.WriteAllBytes(PatcherPaths.AgentPath(RootPath), payload.AgentJar);
         File.WriteAllBytes(PatcherPaths.DictionaryPath(RootPath), payload.Dictionary);
+    }
+
+    public string EnableStandalonePatch(bool known = true, bool includeDictionary = true)
+    {
+        var directory = Path.Combine(RootPath, "codex-zh-agent");
+        Directory.CreateDirectory(directory);
+        var agentPath = Path.Combine(directory, PatcherPaths.AgentFileName);
+        var mainClass = known ? "com.codex.cubemx.zh.CubeMxZhCompatibilityAgent" : "another.Agent";
+        using (var jar = ZipFile.Open(agentPath, ZipArchiveMode.Create))
+        {
+            using (var manifest = new StreamWriter(jar.CreateEntry("META-INF/MANIFEST.MF").Open()))
+            {
+                manifest.Write($"Manifest-Version: 1.0\r\nPremain-Class: {mainClass}\r\n\r\n");
+            }
+
+            using var entry = jar.CreateEntry(mainClass.Replace('.', '/') + ".class").Open();
+            entry.WriteByte(0xCA);
+        }
+
+        if (includeDictionary)
+        {
+            File.WriteAllText(Path.Combine(directory, PatcherPaths.DictionaryFileName), "Home\t主页\n");
+        }
+
+        File.AppendAllLines(IniPath, [$"-javaagent:\"{agentPath}\""]);
+        return agentPath;
     }
 
     public void Dispose()

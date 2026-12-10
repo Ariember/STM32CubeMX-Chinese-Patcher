@@ -58,7 +58,7 @@ public partial class MainWindow : Window
     public bool IsUpdateWindowOpen => _updateWindow is { IsVisible: true };
 
     private async void MainWindow_Activated(object? sender, EventArgs e) =>
-        await _viewModel.RefreshRunningStateAsync();
+        await _viewModel.RefreshSelectedStatusAsync();
 
     private async void RunningStateTimer_Tick(object? sender, EventArgs e)
     {

@@ -10,6 +10,8 @@ public sealed class CubeMxCompatibilityTests
     [DataRow("6.16.0-RC4")]
     [DataRow(">6.16.0-RC4")]
     [DataRow("6.17.0")]
+    [DataRow("6.18.0-RC3")]
+    [DataRow(">6.18.0-RC3")]
     [DataRow("6.18.0")]
     [DataRow("6.18.1-RC2")]
     public void SupportsCubeMxVersion_AcceptsValidatedReleaseLines(string version)
@@ -24,6 +26,7 @@ public sealed class CubeMxCompatibilityTests
     [DataRow("6.15.1")]
     [DataRow("6.16.0")]
     [DataRow("6.16.999")]
+    [DataRow("6.18.0-RC2")]
     [DataRow("6.18.1")]
     [DataRow("6.18.1-RC3")]
     [DataRow("6.18.2")]
