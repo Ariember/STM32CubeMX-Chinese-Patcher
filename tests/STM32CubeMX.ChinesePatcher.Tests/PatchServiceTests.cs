@@ -48,6 +48,57 @@ public sealed class PatchServiceTests
     }
 
     [TestMethod]
+    public void Apply_MigratesValidationLayoutPreservingOldPayloadAndUnrelatedOptions()
+    {
+        using var install = new TempCubeMxFixture(pathSuffix: " Program Files 中文");
+        var legacyJar = install.EnableStandalonePatch();
+        var legacyDictionary = Path.Combine(Path.GetDirectoryName(legacyJar)!, PatcherPaths.DictionaryFileName);
+        var originalJar = File.ReadAllBytes(legacyJar);
+        var originalDictionary = File.ReadAllBytes(legacyDictionary);
+        var originalIni = File.ReadAllBytes(install.IniPath);
+        var service = CreateService(StoppedProcesses());
+        var inspector = new PatchStateInspector(_payloadProvider);
+
+        var result = service.Apply(install.Installation());
+
+        StringAssert.Contains(result.Message, "已迁移");
+        Assert.AreEqual(LocalizationState.Installed, inspector.Inspect(install.Installation()).State);
+        CollectionAssert.AreEqual(
+            new[] { "-Dfile.encoding=UTF8", PatcherPaths.AgentLine(install.RootPath) },
+            File.ReadAllLines(install.IniPath));
+        CollectionAssert.AreEqual(originalIni, File.ReadAllBytes(PatcherPaths.BackupPath(install.RootPath)));
+        CollectionAssert.AreEqual(originalJar, File.ReadAllBytes(legacyJar));
+        CollectionAssert.AreEqual(originalDictionary, File.ReadAllBytes(legacyDictionary));
+
+        service.Rollback(install.Installation());
+
+        Assert.AreEqual(LocalizationState.NotInstalled, inspector.Inspect(install.Installation()).State);
+        CollectionAssert.AreEqual(new[] { "-Dfile.encoding=UTF8" }, File.ReadAllLines(install.IniPath));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Apply_DoesNotOverwriteConflictingConfigsWithStandaloneAgent(bool managedIniLine)
+    {
+        using var install = new TempCubeMxFixture();
+        install.EnableStandalonePatch();
+        Directory.CreateDirectory(PatcherPaths.LocalizationDirectory(install.RootPath));
+        var destination = PatcherPaths.AgentPath(install.RootPath);
+        File.WriteAllText(destination, "unknown destination payload");
+        if (managedIniLine)
+        {
+            File.AppendAllLines(install.IniPath, [PatcherPaths.AgentLine(install.RootPath)]);
+        }
+        var originalIni = File.ReadAllBytes(install.IniPath);
+
+        TestAssert.Throws<PatchConflictException>(() => CreateService(StoppedProcesses()).Apply(install.Installation()));
+
+        CollectionAssert.AreEqual(originalIni, File.ReadAllBytes(install.IniPath));
+        Assert.AreEqual("unknown destination payload", File.ReadAllText(destination));
+    }
+
+    [TestMethod]
     public void Rollback_RemovesLegacyAndQuotedLinesButPreservesUnrelatedOptions()
     {
         using var install = new TempCubeMxFixture(pathSuffix: " Program Files 中文");

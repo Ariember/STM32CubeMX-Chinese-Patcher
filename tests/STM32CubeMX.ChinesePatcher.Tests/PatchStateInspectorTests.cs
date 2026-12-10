@@ -39,6 +39,30 @@ public sealed class PatchStateInspectorTests
     }
 
     [TestMethod]
+    public void Inspect_RecognizesStandaloneValidationLayout()
+    {
+        using var install = new TempCubeMxFixture(pathSuffix: " Program Files 中文");
+        install.EnableStandalonePatch();
+
+        var result = CreateInspector().Inspect(install.Installation());
+
+        Assert.AreEqual(LocalizationState.LegacyInstalled, result.State);
+        Assert.IsFalse(result.HasManagedIniLine);
+        Assert.IsFalse(result.PayloadMatches);
+    }
+
+    [TestMethod]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    public void Inspect_BlocksUnsupportedStandalonePayload(bool known, bool includeDictionary)
+    {
+        using var install = new TempCubeMxFixture();
+        install.EnableStandalonePatch(known, includeDictionary);
+
+        Assert.AreEqual(LocalizationState.Conflict, CreateInspector().Inspect(install.Installation()).State);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void Inspect_ReturnsNeedsUpdateForLegacyStartupLineWithMatchingPayload(bool quoted)

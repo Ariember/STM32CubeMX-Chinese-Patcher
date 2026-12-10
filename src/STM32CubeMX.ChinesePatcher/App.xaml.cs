@@ -36,7 +36,8 @@ public partial class App : Application
             _services.InstallationDetector,
             _services.ProcessStateService,
             _services.StateInspector,
-            _services.OperationCoordinator);
+            _services.OperationCoordinator,
+            installationPreference: new InstallationPreference());
         var currentVersion = Assembly.GetExecutingAssembly().GetName().Version
             ?? new Version(1, 0, 0);
         var window = new MainWindow(viewModel, _services.UpdateService, currentVersion);

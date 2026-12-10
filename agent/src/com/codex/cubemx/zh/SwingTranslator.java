@@ -32,6 +32,8 @@ import javax.swing.table.TableColumnModel;
 public final class SwingTranslator {
     private static final String BUTTON_TRANSLATION_PROPERTY = "com.codex.cubemx.zh.buttonTranslation";
     private static final String BREADCRUMB_BUTTON_CLASS = "com.st.microxplorer.stobjects.STBreadCrumbButton";
+    private static final String FIRMWARE_MANAGER_DIALOG_CLASS =
+        "com.st.microxplorer.plugins.updater.gui.NewLibManagerDialog";
     private final TranslationDictionary dictionary;
 
     public SwingTranslator(TranslationDictionary dictionary) {
@@ -62,7 +64,9 @@ public final class SwingTranslator {
         var translated = 0;
         if (component instanceof Frame frame) {
             translated += replace(frame.getTitle(), frame::setTitle);
-        } else if (component instanceof Dialog dialog) {
+        } else if (component instanceof Dialog dialog
+                && !FIRMWARE_MANAGER_DIALOG_CLASS.equals(dialog.getClass().getName())) {
+            // The firmware updater can hold the dialog monitor while waiting for the EDT.
             translated += replace(dialog.getTitle(), dialog::setTitle);
         }
 

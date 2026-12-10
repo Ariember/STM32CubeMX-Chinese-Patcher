@@ -1,0 +1,83 @@
+<Window x:Class="STM32CubeMX.ChinesePatcher.GuideWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="STM32CubeMX 使用指南"
+        Width="680" Height="640" MinWidth="440" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{StaticResource CanvasBrush}"
+        UseLayoutRounding="True">
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="LineHeight" Value="23" />
+            <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="GuideHeading" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Margin" Value="0,16,0,8" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource NavyBrush}" />
+            <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Padding="24,14" Background="{StaticResource NavyBrush}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,3" FontSize="20" LineHeight="28" FontWeight="SemiBold"
+                           Foreground="White" AutomationProperties.HeadingLevel="Level1"
+                           Text="从固件包到可编译工程" />
+                <TextBlock Margin="0" FontSize="12" LineHeight="18" Foreground="#B9D7E8"
+                           Text="STM32F103C8T6 / Keil MDK · 入门示例，持续维护" />
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      AutomationProperties.Name="使用指南正文">
+            <StackPanel Margin="24,4,24,16">
+                <TextBlock Style="{StaticResource GuideHeading}" Text="1. 安装或离线导入 STM32 固件包" />
+                <TextBlock Text="在 CubeMX 中打开「帮助」→「管理嵌入式软件包」（Help → Manage embedded software packages），切到 STM32Cube MCU Packages。F103C8T6 需要 STM32CubeF1。" />
+                <TextBlock><Bold>在线安装：</Bold>展开 STM32F1，勾选工程所需的版本，点击「立即安装」（Install Now）。</TextBlock>
+                <TextBlock><Bold>离线导入：</Bold>从 ST 官方 STM32CubeF1 页面取得所需版本的固件 ZIP。在包管理器选择「从本地文件安装…」（From Local…），直接选 ZIP，不必先解压。Keil 的设备支持包不能代替这个 ZIP。</TextBlock>
+                <TextBlock><Bold>确认：</Bold>安装完成后展开 STM32F1，核对所需版本已标记为已安装；只有下载文件还不算安装成功。</TextBlock>
+
+                <TextBlock Style="{StaticResource GuideHeading}" Text="2. 创建工程并生成代码" />
+                <TextBlock Text="新建 MCU 工程，搜索 STM32F103C8T6，核对器件和封装后创建。首次验证可先用最小配置，不必连接开发板。" />
+                <TextBlock Text="在「工程管理器」（Project Manager）的 Project 页填写工程名和可写的保存位置，将「工具链 / IDE」选为 MDK-ARM。在「MCU 与固件包」中核对所选 STM32CubeF1 版本与已安装版本一致，再点「生成代码」（Generate Code）。" />
+                <TextBlock><Bold>确认：</Bold>CubeMX 提示生成成功，输出目录中可找到源码（如 Core\Src\main.c），并可在 MDK-ARM 子目录找到 .uvprojx 工程。试生成时用一个新的工程目录，避免把旧文件当成本次输出。</TextBlock>
+
+                <TextBlock Style="{StaticResource GuideHeading}" Text="3. 在 Keil MDK 中重新编译" />
+                <TextBlock Text="在 Keil µVision 中，用「工程 → 打开工程」（Project → Open Project）打开生成的 .uvprojx。" />
+                <TextBlock><Bold>重新构建：</Bold>打开「工程 → 重新构建所有目标文件」（Project → Rebuild all target files），查看构建输出末尾。0 Error(s) 表示没有错误，0 Warning(s) 表示没有警告。本步无需烧录；编译和链接成功不等于已在板上运行。</TextBlock>
+
+                <TextBlock Style="{StaticResource GuideHeading}" Text="遇到问题，先看报错在哪一步" />
+                <TextBlock><Bold>已导入却仍提示缺包：</Bold>核对报错要求的系列和完整版本号是否与已安装项一致。若工程使用自定义固件位置，还要核对该目录是否可访问、是否指向正确版本。</TextBlock>
+                <TextBlock><Bold>只有 EWARM 目录或 .ewp，找不到 .uvprojx：</Bold>这是 IAR 工程，不是 Keil 未安装。回到 CubeMX 的「工程管理器 → 工具链 / IDE」，改为 MDK-ARM 后重新生成，不用重建工程或重装固件包。</TextBlock>
+                <TextBlock><Bold>未生成工程：</Bold>先看 CubeMX 的首条具体报错，核对工程目录可写、固件版本正确、工具链选为 MDK-ARM。</TextBlock>
+                <TextBlock><Bold>已生成但编译失败：</Bold>先读 MDK 输出的首条错误。若提示缺设备支持包或编译器，分别检查 Keil 的设备包和目标所选的编译器，不要反复导入 CubeMX 的固件 ZIP。</TextBlock>
+
+                <TextBlock Style="{StaticResource GuideHeading}" Text="工程里常见的文件" />
+                <TextBlock><Bold>.ioc：</Bold>CubeMX 的工程配置，记录引脚、时钟、外设和生成设置。要改硬件配置，先在 CubeMX 中打开它。</TextBlock>
+                <TextBlock><Bold>.uvprojx：</Bold>交给 Keil 打开的工程文件，记录构建目标及源码等工程设置。</TextBlock>
+                <TextBlock><Bold>main.c / USER CODE：</Bold>main.c 含有初始化和主循环。启用「重新生成时保留用户代码」后，把手写代码放在合适的 USER CODE BEGIN / END 标记内，或放在独立源码文件中；生成区域里的手改可能被覆盖。</TextBlock>
+
+                <TextBlock Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}"
+                           Text="本项目曾用 CubeMX 6.18.0-RC3 分别以中英文界面生成 STM32F103C8T6 工程，均通过 MDK 5.35 编译，HEX 一致。这只是该示例的验收记录，不代表所有固件包、工具链或板卡均已验证。" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="2" Padding="24,10" Background="White"
+                BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
+            <Button Width="96" HorizontalAlignment="Right"
+                    Style="{StaticResource SecondaryButtonStyle}" Content="关闭" Click="CloseButton_Click" />
+        </Border>
+    </Grid>
+</Window>

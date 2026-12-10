@@ -44,22 +44,31 @@ public sealed class PatchService
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Report(new OperationProgress(10, "正在检查安装目录"));
 
-        var inspection = _stateInspector.Inspect(installation);
+        var originalIni = File.ReadAllBytes(installation.IniPath);
+        using var reader = new StreamReader(new MemoryStream(originalIni));
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line)
+        {
+            lines.Add(line);
+        }
+
+        var inspection = _stateInspector.Inspect(installation, [.. lines]);
         if (inspection.State == LocalizationState.Conflict)
         {
             throw new PatchConflictException(inspection.Message);
         }
 
+        var migrating = inspection.State == LocalizationState.LegacyInstalled;
         var payload = _payloadProvider.GetPayload();
         var localizationDirectory = PatcherPaths.LocalizationDirectory(installation.RootPath);
         Directory.CreateDirectory(localizationDirectory);
 
-        var originalIni = File.ReadAllBytes(installation.IniPath);
         var backupPath = PatcherPaths.BackupPath(installation.RootPath);
         progress?.Report(new OperationProgress(30, "正在准备配置备份"));
 
-        var iniLines = File.ReadAllLines(installation.IniPath)
-            .Where(line => !PatchStateInspector.IsManagedAgentLine(line, installation.RootPath))
+        var iniLines = lines
+            .Where(line => !PatchStateInspector.IsManagedAgentLine(line, installation.RootPath)
+                && (!migrating || !PatchStateInspector.IsLegacyAgentLine(line, installation.RootPath)))
             .ToList();
         iniLines.Add(PatcherPaths.AgentLine(installation.RootPath));
         var iniBytes = EncodeLines(iniLines);
@@ -88,7 +97,7 @@ public sealed class PatchService
         }
 
         progress?.Report(new OperationProgress(80, "正在更新启动配置"));
-        transaction.Stage(installation.IniPath, iniBytes);
+        transaction.Stage(installation.IniPath, iniBytes, originalIni);
         transaction.Stage(
             PatcherPaths.StatePath(installation.RootPath),
             JsonSerializer.SerializeToUtf8Bytes(state, JsonOptions));
@@ -96,7 +105,7 @@ public sealed class PatchService
 
         progress?.Report(new OperationProgress(100, "汉化完成"));
         return OperationResult.Success(
-            "汉化已启用。",
+            migrating ? "验证版汉化已迁移。" : "汉化已启用。",
             $"版本：{installation.Version}",
             $"备份：{backupPath}");
     }
@@ -220,7 +229,7 @@ internal sealed class AtomicFileTransaction : IDisposable
     private readonly List<StagedFile> _stagedFiles = [];
     private bool _committed;
 
-    public void Stage(string targetPath, byte[] content)
+    public void Stage(string targetPath, byte[] content, byte[]? expectedExistingContent = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetPath);
         ArgumentNullException.ThrowIfNull(content);
@@ -237,6 +246,12 @@ internal sealed class AtomicFileTransaction : IDisposable
             ?? throw new InvalidOperationException($"无法确定目标目录：{targetPath}");
         Directory.CreateDirectory(directory);
         var originalContent = File.Exists(targetPath) ? File.ReadAllBytes(targetPath) : null;
+        if (expectedExistingContent is not null
+            && (originalContent is null || !originalContent.AsSpan().SequenceEqual(expectedExistingContent)))
+        {
+            throw new IOException($"目标在检测后被其他程序修改：{targetPath}");
+        }
+
         var temporaryPath = Path.Combine(directory, $".{Path.GetFileName(targetPath)}.{Guid.NewGuid():N}.tmp");
         try
         {

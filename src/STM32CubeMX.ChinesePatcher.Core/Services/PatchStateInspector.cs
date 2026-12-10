@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using STM32CubeMX.ChinesePatcher.Core.Abstractions;
@@ -16,12 +17,61 @@ public sealed class PatchStateInspector(IPayloadProvider payloadProvider)
         try
         {
             var iniLines = File.ReadAllLines(installation.IniPath);
+            return Inspect(installation, iniLines);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return new PatchInspection(
+                LocalizationState.Damaged,
+                $"读取汉化状态失败：{exception.Message}",
+                false,
+                false);
+        }
+    }
+
+    internal PatchInspection Inspect(CubeMxInstallation installation, string[] iniLines)
+    {
+        var managed = InspectManaged(installation, iniLines);
+        if (managed.State == LocalizationState.Conflict)
+        {
+            return managed;
+        }
+
+        var rootPath = installation.RootPath;
+        var agentPath = LegacyAgentPath(rootPath);
+        var lines = iniLines.Where(line => TargetsAgentPath(line, agentPath)).ToArray();
+        if (lines.Length == 0)
+        {
+            return managed;
+        }
+
+        if (managed.State == LocalizationState.Damaged || managed.HasManagedIniLine)
+        {
+            return new PatchInspection(LocalizationState.Conflict,
+                "验证版和发布版汉化配置冲突，已停止覆盖。", managed.HasManagedIniLine, false);
+        }
+
+        if (lines.Length == 1 && IsLegacyAgentLine(lines[0], rootPath)
+            && HasLegacyPayload(agentPath))
+        {
+            return new PatchInspection(LocalizationState.LegacyInstalled,
+                "已配置验证版汉化，可迁移到发布版。", false, false);
+        }
+
+        return new PatchInspection(LocalizationState.Conflict,
+            "验证版汉化配置无法确认，已停止覆盖。", false, false);
+    }
+
+    private PatchInspection InspectManaged(CubeMxInstallation installation, string[] iniLines)
+    {
+        try
+        {
             var managedLineCount = iniLines.Count(line => IsManagedAgentLine(line, installation.RootPath));
             var hasManagedLine = managedLineCount > 0;
-            var hasUnsupportedManagedPathLine = iniLines.Any(line =>
-                TargetsManagedAgentPath(line, installation.RootPath)
-                && !IsManagedAgentLine(line, installation.RootPath));
             var agentPath = PatcherPaths.AgentPath(installation.RootPath);
+            var hasUnsupportedManagedPathLine = iniLines.Any(line =>
+                TargetsAgentPath(line, agentPath)
+                && !IsManagedAgentLine(line, installation.RootPath));
             var dictionaryPath = PatcherPaths.DictionaryPath(installation.RootPath);
             var statePath = PatcherPaths.StatePath(installation.RootPath);
             var hasAnyPayload = File.Exists(agentPath) || File.Exists(dictionaryPath);
@@ -63,7 +113,7 @@ public sealed class PatchStateInspector(IPayloadProvider payloadProvider)
 
                 return new PatchInspection(
                     LocalizationState.NotInstalled,
-                    "尚未安装汉化。",
+                    "所选目录尚未配置汉化。",
                     false,
                     false);
             }
@@ -95,7 +145,7 @@ public sealed class PatchStateInspector(IPayloadProvider payloadProvider)
                     line.Trim(), currentLine, StringComparison.OrdinalIgnoreCase));
                 return new PatchInspection(
                     hasCurrentLine ? LocalizationState.Installed : LocalizationState.NeedsUpdate,
-                    hasCurrentLine ? "当前版本已汉化。" : "汉化启动配置需要更新，以支持包含空格的安装路径。",
+                    hasCurrentLine ? "当前版本已汉化。" : "已启用汉化，启动配置需要更新以支持包含空格的路径。",
                     true,
                     true);
             }
@@ -112,7 +162,7 @@ public sealed class PatchStateInspector(IPayloadProvider payloadProvider)
             return owned
                 ? new PatchInspection(
                     LocalizationState.NeedsUpdate,
-                    "汉化载荷与当前工具版本不一致。",
+                    hasManagedLine ? "已启用汉化，载荷与当前工具版本不一致。" : "保留的汉化载荷与当前工具版本不一致。",
                     hasManagedLine,
                     false)
                 : new PatchInspection(
@@ -148,16 +198,58 @@ public sealed class PatchStateInspector(IPayloadProvider payloadProvider)
             || string.Equals(value, quotedLegacyLine, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool TargetsManagedAgentPath(string line, string rootPath)
+    internal static string LegacyAgentLine(string rootPath) => $"-javaagent:\"{LegacyAgentPath(rootPath)}\"";
+
+    internal static bool IsLegacyAgentLine(string line, string rootPath) =>
+        string.Equals(line.Trim(), LegacyAgentLine(rootPath), StringComparison.OrdinalIgnoreCase);
+
+    private static string LegacyAgentPath(string rootPath) =>
+        Path.Combine(rootPath, "codex-zh-agent", PatcherPaths.AgentFileName);
+
+    private static bool HasLegacyPayload(string agentPath)
     {
-        if (string.IsNullOrWhiteSpace(line)
-            || !line.StartsWith("-javaagent:", StringComparison.OrdinalIgnoreCase))
+        var dictionary = new FileInfo(Path.Combine(Path.GetDirectoryName(agentPath)!, PatcherPaths.DictionaryFileName));
+        if (!File.Exists(agentPath) || !dictionary.Exists || dictionary.Length == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var jar = ZipFile.OpenRead(agentPath);
+            var manifest = jar.GetEntry("META-INF/MANIFEST.MF");
+            if (manifest is null || manifest.Length > 16 * 1024)
+            {
+                return false;
+            }
+
+            const string mainClass = "com.codex.cubemx.zh.CubeMxZhCompatibilityAgent";
+            using var reader = new StreamReader(manifest.Open());
+            while (reader.ReadLine() is { Length: > 0 } line)
+            {
+                if (string.Equals(line, $"Premain-Class: {mainClass}", StringComparison.Ordinal))
+                {
+                    return jar.GetEntry(mainClass.Replace('.', '/') + ".class") is { Length: > 0 };
+                }
+            }
+
+            return false;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TargetsAgentPath(string line, string expectedAgentPath)
+    {
+        line = line.Trim();
+        if (!line.StartsWith("-javaagent:", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
         var value = line["-javaagent:".Length..].TrimStart();
-        var expectedAgentPath = PatcherPaths.AgentPath(rootPath);
         var prefix = value.StartsWith('"') ? $"\"{expectedAgentPath}\"" : expectedAgentPath;
         return value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
             && (value.Length == prefix.Length || value[prefix.Length] == '=');
