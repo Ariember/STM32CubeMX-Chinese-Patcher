@@ -56,6 +56,8 @@ $actual -eq $expected
 4. 显示“兼容性检查通过”后，点击“应用汉化”。此操作不会启动 CubeMX；安装目录需要管理员权限时，Windows 会显示 UAC 确认。
 5. 显示“已汉化”后，点击“启动汉化版”。按钮只调用所选安装目录的 `STM32CubeMX.exe`，不会修改配置。也可直接通过原有快捷方式或主程序启动，无须打开汉化工具。
 
+标题栏“关于”旁的“使用指南”可离线打开，以 STM32F103C8T6 和 Keil MDK 为例，说明固件包在线安装或 ZIP 离线导入、确认已安装版本、生成工程和重新编译。这是持续维护的入门示例；固件包仍需自行从 ST 获取。进一步参考 [ST 固件包安装手册](https://dev.st.com/stm32cube-docs/stm32cubemx/6.18.0/en/docs/markup/CubeMX_UserManual/chapters/03_3_installing_and_running_stm32cubemx.html)和 [Keil 工程构建手册](https://www.keil.com/support/man/docs/uv4cl/uv4cl_ca_buildproject.htm)。
+
 单文件 EXE 已内置汉化 Agent 和词典，不需要旧补丁、旧快捷方式或验证副本。运行状态和汉化配置只对应界面上显示的安装目录；指向另一套安装或临时注入 Agent 的快捷方式，不会改变该目录的汉化配置。
 
 如果所选目录已配置验证版汉化（`codex-zh-agent`），启动器显示“已汉化 · 可迁移”。关闭 CubeMX 后点击“迁移汉化”，会切换为发布版启动项，保留原配置备份和旧载荷，不会同时加载两份 Agent。迁移后仍单独点击“启动汉化版”；迁移前可使用原入口。

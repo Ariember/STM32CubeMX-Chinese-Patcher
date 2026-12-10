@@ -31,6 +31,7 @@ public partial class MainWindow : Window
         Interval = TimeSpan.FromSeconds(2)
     };
     private bool _isClosed;
+    private GuideWindow? _guideWindow;
     private AboutWindow? _aboutWindow;
     private UpdateWindow? _updateWindow;
 
@@ -108,6 +109,20 @@ public partial class MainWindow : Window
         {
             await _viewModel.SelectManualPathAsync(dialog.FolderName);
         }
+    }
+
+    private void GuideButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_guideWindow is not null)
+        {
+            _guideWindow.Activate();
+            return;
+        }
+
+        var guideWindow = new GuideWindow { Owner = this };
+        guideWindow.Closed += (_, _) => _guideWindow = null;
+        _guideWindow = guideWindow;
+        guideWindow.Show();
     }
 
     private void AboutButton_Click(object sender, RoutedEventArgs e)

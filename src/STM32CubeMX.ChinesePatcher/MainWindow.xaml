@@ -93,6 +93,12 @@
                             VerticalAlignment="Center"
                             HorizontalAlignment="Right"
                             Orientation="Horizontal">
+                    <Button x:Name="GuideButton"
+                            Margin="0,0,8,0"
+                            Style="{StaticResource HeaderMenuButtonStyle}"
+                            Content="使用指南"
+                            ToolTip="查看固件包安装与工程生成指南"
+                            Click="GuideButton_Click" />
                     <Button x:Name="AboutButton"
                             Margin="0,0,20,0"
                             AutomationProperties.Name="关于"

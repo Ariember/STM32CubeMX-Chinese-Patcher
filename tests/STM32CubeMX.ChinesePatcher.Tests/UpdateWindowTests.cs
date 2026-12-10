@@ -56,6 +56,22 @@ public sealed class UpdateWindowTests
                 Assert.AreEqual("关于本软件", ((MenuItem)aboutButton.ContextMenu.Items[0]).Header);
                 Assert.AreEqual("检查更新", ((MenuItem)aboutButton.ContextMenu.Items[1]).Header);
 
+                var guideButton = (Button)mainWindow.FindName("GuideButton");
+                guideButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var guide = mainWindow.OwnedWindows.OfType<GuideWindow>().Single();
+                guide.UpdateLayout();
+                Assert.IsTrue(guide.IsVisible);
+                Assert.IsTrue(mainWindow.IsEnabled);
+
+                guideButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.AreSame(guide, mainWindow.OwnedWindows.OfType<GuideWindow>().Single());
+
+                guide.Close();
+                guideButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var reopenedGuide = mainWindow.OwnedWindows.OfType<GuideWindow>().Single();
+                Assert.AreNotSame(guide, reopenedGuide);
+                Assert.IsTrue(reopenedGuide.IsVisible);
+
                 var visibleUpdateWindowCount = -1;
                 mainWindow.Dispatcher.BeginInvoke(() =>
                 {
@@ -72,6 +88,7 @@ public sealed class UpdateWindowTests
                 Assert.AreEqual(1, visibleUpdateWindowCount);
                 Assert.IsFalse(mainWindow.IsUpdateWindowOpen);
                 mainWindow.Close();
+                Assert.IsFalse(reopenedGuide.IsVisible);
                 application.Shutdown();
             }
             catch (Exception exception)
